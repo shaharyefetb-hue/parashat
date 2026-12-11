@@ -132,7 +132,9 @@ async function loadParasha() {
   setStatus('טוען את הפרשה…');
   $('pages').innerHTML = '';
   $('date-input').value = isoDate(shabbat);
-  history.replaceState(null, '', `?date=${isoDate(shabbat)}`);
+  // Keep the plain address for the current week, so a bookmark always opens this week's parasha.
+  const isThisWeek = isoDate(shabbat) === isoDate(shabbatOf(new Date()));
+  history.replaceState(null, '', isThisWeek ? location.pathname : `?date=${isoDate(shabbat)}`);
 
   try {
     const cal = await fetchJSON(`${SEFARIA}/calendars?diaspora=${settings.israel ? 0 : 1}` +
