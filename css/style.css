@@ -1,0 +1,143 @@
+:root {
+  --ink: #1a1a1a;
+  --muted: #6b6b6b;
+  --accent: #7a4b1f;
+  --bg: #ecebe7;
+  --panel: #ffffff;
+  --torah-size: 24px;
+  --torah-font: 'Noto Serif Hebrew';
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, "Segoe UI", Arial, sans-serif;
+}
+
+/* ---------- controls ---------- */
+.controls {
+  background: var(--panel);
+  border-bottom: 1px solid #d8d6d0;
+  padding: 14px 20px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  box-shadow: 0 2px 8px rgba(0,0,0,.05);
+}
+.title-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; }
+h1 { margin: 0; font-family: 'Noto Serif Hebrew', serif; font-size: 28px; color: var(--accent); }
+.sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 12px; }
+.label { font-weight: 600; }
+.week-nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+button, select, input[type=date] {
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 12px;
+  border: 1px solid #cfccc4;
+  border-radius: 8px;
+  background: #faf9f6;
+  cursor: pointer;
+}
+button:hover { background: #f1efe9; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: 8px 18px; }
+button.primary:hover { background: #643c16; }
+button.primary:disabled { opacity: .6; cursor: wait; }
+button.link { border: none; background: none; color: var(--accent); text-decoration: underline; padding: 4px; }
+
+.aliyot { display: flex; flex-wrap: wrap; gap: 6px; }
+.aliyot label {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 1px solid #cfccc4; border-radius: 999px; padding: 4px 12px;
+  background: #faf9f6; cursor: pointer; font-size: 14px; user-select: none;
+}
+.aliyot label.on { background: #f3e6d6; border-color: var(--accent); }
+.aliyot input { margin: 0; }
+.settings label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.status { color: var(--muted); font-size: 14px; }
+.error { color: #a12; }
+
+/* ---------- A4 pages ---------- */
+.pages {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 24px; padding: 24px 0 60px;
+  transform-origin: top center;
+}
+
+.page {
+  width: 210mm;
+  height: 297mm;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0,0,0,.18);
+  padding: 14mm 16mm 12mm;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-family: 'Noto Serif Hebrew', serif;
+  border-bottom: 1.5px solid var(--accent);
+  padding-bottom: 2mm; margin-bottom: 4mm;
+  color: var(--accent);
+}
+.page-head .p-name { font-size: 20px; font-weight: 700; }
+.page-head .p-date { font-size: 13px; color: var(--muted); }
+
+.page-body { flex: 1; overflow: hidden; }
+
+.page-foot {
+  text-align: center; font-size: 11px; color: var(--muted);
+  padding-top: 2mm; font-family: 'Noto Serif Hebrew', serif;
+}
+
+.aliyah-head {
+  font-family: 'Noto Serif Hebrew', serif;
+  font-weight: 700;
+  font-size: calc(var(--torah-size) * 0.8);
+  color: var(--accent);
+  margin: 3mm 0 2mm;
+  display: flex; gap: 10px; align-items: baseline;
+}
+.aliyah-head:first-child { margin-top: 0; }
+.aliyah-head .ref { font-weight: 400; font-size: .7em; color: var(--muted); }
+
+.torah {
+  font-family: var(--torah-font), 'Times New Roman', serif;
+  font-size: var(--torah-size);
+  line-height: 2.05;
+  text-align: justify;
+  margin: 0 0 1.5mm;
+}
+
+.vnum {
+  font-family: 'Noto Serif Hebrew', serif;
+  font-size: .55em;
+  font-weight: 700;
+  color: var(--accent);
+  margin-inline-end: .25em;
+  vertical-align: .35em;
+}
+.vnum.chap { font-size: .6em; background: #f3e6d6; border-radius: 4px; padding: 0 .3em; }
+.no-vnums .vnum:not(.chap) { display: none; }
+
+/* Masoretic markup */
+.mam-kq-k { color: var(--muted); font-size: .75em; }
+.mam-spi-pe, .mam-spi-samekh { color: var(--muted); font-size: .7em; margin: 0 .3em; }
+
+/* ---------- print ---------- */
+@page { size: A4; margin: 0; }
+
+@media print {
+  body { background: #fff; }
+  .controls { display: none; }
+  .pages { padding: 0; gap: 0; display: block; zoom: 1 !important; transform: none !important; }
+  .page { box-shadow: none; break-after: page; margin: 0; }
+  .page:last-child { break-after: auto; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
