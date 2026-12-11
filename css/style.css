@@ -57,6 +57,7 @@ button.link { border: none; background: none; color: var(--accent); text-decorat
 }
 .aliyot label.on { background: #f3e6d6; border-color: var(--accent); }
 .aliyot input { margin: 0; }
+.settings label:has(input:disabled) { opacity: .5; }
 .settings label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .status { color: var(--muted); font-size: 14px; }
 .error { color: #a12; }
@@ -99,7 +100,7 @@ button.link { border: none; background: none; color: var(--accent); text-decorat
 .aliyah-head {
   font-family: 'Noto Serif Hebrew', serif;
   font-weight: 700;
-  font-size: calc(var(--torah-size) * 0.8);
+  font-size: 20px;
   color: var(--accent);
   margin: 3mm 0 2mm;
   display: flex; gap: 10px; align-items: baseline;
@@ -110,7 +111,7 @@ button.link { border: none; background: none; color: var(--accent); text-decorat
 .torah {
   font-family: var(--torah-font), 'Times New Roman', serif;
   font-size: var(--torah-size);
-  line-height: 2.05;
+  line-height: var(--torah-lh, 2.05);
   text-align: justify;
   margin: 0 0 1.5mm;
 }
@@ -125,6 +126,9 @@ button.link { border: none; background: none; color: var(--accent); text-decorat
 }
 .vnum.chap { font-size: .6em; background: #f3e6d6; border-radius: 4px; padding: 0 .3em; }
 .no-vnums .vnum:not(.chap) { display: none; }
+
+/* off-screen copy used to measure how many pages an aliyah takes */
+.measure { position: absolute; top: 0; left: -10000px; visibility: hidden; padding: 0; zoom: 1; }
 
 /* Masoretic markup */
 .mam-kq-k { color: var(--muted); font-size: .75em; }

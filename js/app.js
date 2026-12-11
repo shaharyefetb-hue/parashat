@@ -10,7 +10,7 @@ const STORE_KEY = 'parasha-settings-v1';
 const $ = (id) => document.getElementById(id);
 
 /* ================= state ================= */
-const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", newPage: false, verseNums: true, israel: true, selected: [0] };
+const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", fitPage: true, newPage: false, verseNums: true, israel: true, selected: [0] };
 const settings = Object.assign({}, defaults, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
 const saveSettings = () => localStorage.setItem(STORE_KEY, JSON.stringify(settings));
 
@@ -202,19 +202,33 @@ function renderAliyotPicker() {
   });
 }
 
-function newPage(container) {
+function newPage(container, style) {
   const page = document.createElement('section');
   page.className = 'page';
+  page.style.setProperty('--torah-size', style.size + 'px');
+  page.style.setProperty('--torah-lh', style.lh);
   page.innerHTML = `
     <div class="page-head"><span class="p-name">פרשת ${parasha.he}</span>
       <span class="p-date">שבת ${hebrewDate(parasha.shabbat)}</span></div>
     <div class="page-body"></div>
-    <div class="page-foot"></div>`;
+    <div class="page-foot">&nbsp;</div>`;
   container.appendChild(page);
   return page.querySelector('.page-body');
 }
 
-const overflows = (body) => body.scrollHeight > body.clientHeight + 1;
+// While fitting, pages must keep a little spare room, so small differences
+// between screen and printer layout never push the last line off the page.
+const FIT_SLACK = 10;
+let slack = 0;
+function overflows(body) {
+  if (body.scrollHeight > body.clientHeight + 1) return true;
+  if (!slack || !body.lastElementChild) return false;
+  return body.lastElementChild.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom - slack;
+}
+
+const BASE_LH = 2.05;   // normal line height
+const MAX_LH = 2.9;     // widest line spacing allowed when filling a page
+const MAX_SIZE = 44;    // largest font size allowed when filling a page
 
 /** Lay the selected aliyot out on A4 pages, never splitting a verse across pages. */
 async function layout() {
@@ -224,7 +238,6 @@ async function layout() {
   container.innerHTML = '';
   container.style.zoom = 1;
   container.classList.toggle('no-vnums', !settings.verseNums);
-  document.documentElement.style.setProperty('--torah-size', settings.fontSize + 'px');
   document.documentElement.style.setProperty('--torah-font', settings.font);
 
   const chosen = parasha.aliyot.filter((_, i) => settings.selected.includes(i));
@@ -233,7 +246,54 @@ async function layout() {
     return;
   }
 
-  let body = newPage(container);
+  const base = { size: settings.fontSize, lh: BASE_LH };
+  if (settings.fitPage) {
+    // Each aliyah on its own pages, with font size and spacing stretched to fill them.
+    const measure = document.createElement('div');
+    measure.className = 'pages measure' + (settings.verseNums ? '' : ' no-vnums');
+    document.body.appendChild(measure);
+    chosen.forEach((aliyah) => flow(container, [aliyah], fitStyle(measure, aliyah, base), false));
+    measure.remove();
+  } else {
+    flow(container, chosen, base, settings.newPage);
+  }
+
+  const pages = container.querySelectorAll('.page');
+  pages.forEach((p, i) => { p.querySelector('.page-foot').textContent = `עמוד ${i + 1} מתוך ${pages.length}`; });
+  fitToScreen();
+}
+
+/** Pages an aliyah takes with a given style (laid out off screen). */
+function pagesNeeded(measure, aliyah, style) {
+  measure.innerHTML = '';
+  slack = FIT_SLACK;
+  try { flow(measure, [aliyah], style, false); } finally { slack = 0; }
+  return measure.childElementCount;
+}
+
+/**
+ * Find the largest font size, then the widest line spacing, that keep the aliyah on as many
+ * pages as it needs at the chosen size, so the text fills those pages instead of leaving a gap.
+ */
+function fitStyle(measure, aliyah, base) {
+  const pages = pagesNeeded(measure, aliyah, base);
+  let lo = base.size, hi = MAX_SIZE;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (pagesNeeded(measure, aliyah, { size: mid, lh: BASE_LH }) <= pages) lo = mid; else hi = mid - 1;
+  }
+  const size = lo;
+  let lhLo = BASE_LH, lhHi = MAX_LH;
+  for (let i = 0; i < 7; i++) {
+    const mid = (lhLo + lhHi) / 2;
+    if (pagesNeeded(measure, aliyah, { size, lh: mid }) <= pages) lhLo = mid; else lhHi = mid;
+  }
+  return { size, lh: +lhLo.toFixed(3) };
+}
+
+/** Flow aliyot onto pages in `container`, starting a new page when a verse does not fit. */
+function flow(container, aliyot, style, newPagePerAliyah) {
+  let body = newPage(container, style);
   let para = null;
 
   const openParagraph = () => {
@@ -242,8 +302,8 @@ async function layout() {
     body.appendChild(para);
   };
 
-  chosen.forEach((aliyah, ai) => {
-    if (ai > 0 && settings.newPage && body.childElementCount) body = newPage(container);
+  aliyot.forEach((aliyah, ai) => {
+    if (ai > 0 && newPagePerAliyah && body.childElementCount) body = newPage(container, style);
 
     const head = document.createElement('div');
     head.className = 'aliyah-head';
@@ -265,7 +325,7 @@ async function layout() {
         const headAlone = vi === 0;
         if (!para.childElementCount) para.remove();
         if (headAlone) head.remove();
-        body = newPage(container);
+        body = newPage(container, style);
         if (headAlone) body.appendChild(head);
         openParagraph();
         para.appendChild(span);
@@ -274,10 +334,6 @@ async function layout() {
     });
     para = null;
   });
-
-  const pages = container.querySelectorAll('.page');
-  pages.forEach((p, i) => { p.querySelector('.page-foot').textContent = `עמוד ${i + 1} מתוך ${pages.length}`; });
-  fitToScreen();
 }
 
 /** Shrink the preview on narrow screens (printing ignores this). */
@@ -322,24 +378,45 @@ async function downloadPDF() {
 }
 
 /* ================= wiring ================= */
-function initControls() {
-  const fs = $('font-size');
-  fs.value = settings.fontSize;
+/** Put the current settings into the form controls. */
+function syncControls() {
+  $('font-size').value = settings.fontSize;
   $('font-size-val').textContent = settings.fontSize;
+  $('font-family').value = settings.font;
+  $('fit-page').checked = settings.fitPage;
+  $('new-page').checked = settings.newPage || settings.fitPage;
+  $('new-page').disabled = settings.fitPage;
+  $('verse-nums').checked = settings.verseNums;
+  $('israel').checked = settings.israel;
+  $('font-size-label').firstChild.textContent = settings.fitPage ? 'גודל אות מינימלי ' : 'גודל אות ';
+}
+
+function resetSettings() {
+  const israelChanged = settings.israel !== defaults.israel;
+  Object.keys(settings).forEach((k) => delete settings[k]);
+  Object.assign(settings, structuredClone(defaults));
+  localStorage.removeItem(STORE_KEY);
+  syncControls();
+  if (israelChanged) { loadParasha(); return; }
+  if (parasha) renderAliyotPicker();
+  layout();
+}
+
+function initControls() {
+  syncControls();
+
+  const fs = $('font-size');
   fs.addEventListener('input', () => { $('font-size-val').textContent = fs.value; });
   fs.addEventListener('change', () => { settings.fontSize = +fs.value; saveSettings(); layout(); });
 
-  const ff = $('font-family');
-  ff.value = settings.font;
-  ff.addEventListener('change', () => { settings.font = ff.value; saveSettings(); layout(); });
+  $('font-family').addEventListener('change', (e) => { settings.font = e.target.value; saveSettings(); layout(); });
 
-  [['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
-    $(id).checked = settings[key];
-    $(id).addEventListener('change', () => { settings[key] = $(id).checked; saveSettings(); layout(); });
+  [['fit-page', 'fitPage'], ['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
+    $(id).addEventListener('change', () => { settings[key] = $(id).checked; saveSettings(); syncControls(); layout(); });
   });
 
-  $('israel').checked = settings.israel;
   $('israel').addEventListener('change', () => { settings.israel = $('israel').checked; saveSettings(); loadParasha(); });
+  $('reset-btn').addEventListener('click', resetSettings);
 
   const shift = (days) => { currentDate = shabbatOf(currentDate); currentDate.setDate(currentDate.getDate() + days); loadParasha(); };
   $('prev-week').addEventListener('click', () => shift(-7));
