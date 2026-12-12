@@ -90,7 +90,7 @@ button.link { border: none; background: none; color: var(--accent); text-decorat
 .page-head .p-name { font-size: 20px; font-weight: 700; }
 .page-head .p-date { font-size: 13px; color: var(--muted); }
 
-.page-body { flex: 1; overflow: hidden; }
+.page-body { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 
 .page-foot {
   text-align: center; font-size: 11px; color: var(--muted);
@@ -127,11 +127,13 @@ button.link { border: none; background: none; color: var(--accent); text-decorat
   padding: 3mm 4mm;
   margin-bottom: 4mm;
 }
+/* at the end of the printout the summary sits at the bottom of the page */
+.summary.tail { margin-top: auto; margin-bottom: 0; }
 .summary-title { font-weight: 700; color: var(--accent); margin-bottom: 1mm; }
 .summary p { margin: 0 0 1mm; }
 .summary p:last-child { margin-bottom: 0; }
 .summary b { color: var(--accent); }
-.aliyot label.haftarah { border-style: dashed; }
+.aliyot label.haftarah, .aliyot label.summary-chip { border-style: dashed; }
 
 .opening .blessing { font-weight: 700; color: var(--accent); margin-top: 1mm; }
 

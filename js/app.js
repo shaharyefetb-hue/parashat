@@ -23,7 +23,7 @@ const OPENING_BLESSING = 'בָּרוּךְ ה׳ נוֹתֵן הַתּוֹרָה'
 const $ = (id) => document.getElementById(id);
 
 /* ================= state ================= */
-const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", fitPage: true, opening: true, summary: true, newPage: false, verseNums: true, israel: true, selected: [0] };
+const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", fitPage: true, opening: true, newPage: false, verseNums: true, israel: true, selected: [0, 's'] };
 const settings = Object.assign({}, defaults, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
 const saveSettings = () => localStorage.setItem(STORE_KEY, JSON.stringify(settings));
 
@@ -179,6 +179,10 @@ async function loadParasha() {
       });
     }
 
+    if (summaryFor(item.displayValue.en).length) {
+      aliyot.push({ key: 's', name: 'סיכום הפרשה', heRef: 'על מה הפרשה מדברת', isSummary: true });
+    }
+
     parasha = {
       en: item.displayValue.en,
       he: item.displayValue.he,
@@ -221,6 +225,7 @@ function renderAliyotPicker() {
     cb.checked = settings.selected.includes(a.key);
     label.classList.toggle('on', cb.checked);
     if (a.key === 'h') label.classList.add('haftarah');
+    if (a.isSummary) label.classList.add('summary-chip');
     cb.addEventListener('change', () => {
       settings.selected = cb.checked
         ? [...new Set([...settings.selected, a.key])]
@@ -274,6 +279,8 @@ async function layout() {
   document.documentElement.style.setProperty('--torah-font', settings.font);
 
   const chosen = parasha.aliyot.filter((a) => settings.selected.includes(a.key));
+  const parts = chosen.filter((a) => !a.isSummary);
+  const withSummary = parts.length < chosen.length;
   if (!chosen.length) {
     container.innerHTML = '<p class="status">בחר לפחות עלייה אחת.</p>';
     return;
@@ -285,25 +292,29 @@ async function layout() {
     const measure = document.createElement('div');
     measure.className = 'pages measure' + (settings.verseNums ? '' : ' no-vnums');
     document.body.appendChild(measure);
-    chosen.forEach((aliyah, i) => {
+    parts.forEach((aliyah, i) => {
       const top = i === 0;
-      flow(container, [aliyah], fitStyle(measure, aliyah, base, top), false, top);
+      const tail = withSummary && i === parts.length - 1;
+      flow(container, [aliyah], fitStyle(measure, aliyah, base, top, tail), false, top, tail);
     });
+    if (!parts.length) flow(container, [], base, false, true, true);
     measure.remove();
   } else {
-    flow(container, chosen, base, settings.newPage, true);
+    flow(container, parts, base, settings.newPage, true, withSummary);
   }
 
+  // Push the summary to the bottom of its page only now: while measuring, that would make it look full.
+  container.querySelectorAll('.summary').forEach((b) => b.classList.add('tail'));
   const pages = container.querySelectorAll('.page');
   pages.forEach((p, i) => { p.querySelector('.page-foot').textContent = `עמוד ${i + 1} מתוך ${pages.length}`; });
   fitToScreen();
 }
 
 /** Pages an aliyah takes with a given style (laid out off screen). */
-function pagesNeeded(measure, aliyah, style, opening) {
+function pagesNeeded(measure, aliyah, style, opening, tail) {
   measure.innerHTML = '';
   slack = FIT_SLACK;
-  try { flow(measure, [aliyah], style, false, opening); } finally { slack = 0; }
+  try { flow(measure, [aliyah], style, false, opening, tail); } finally { slack = 0; }
   return measure.childElementCount;
 }
 
@@ -311,32 +322,25 @@ function pagesNeeded(measure, aliyah, style, opening) {
  * Find the largest font size, then the widest line spacing, that keep the aliyah on as many
  * pages as it needs at the chosen size, so the text fills those pages instead of leaving a gap.
  */
-function fitStyle(measure, aliyah, base, opening) {
-  const pages = pagesNeeded(measure, aliyah, base, opening);
+function fitStyle(measure, aliyah, base, opening, tail) {
+  const pages = pagesNeeded(measure, aliyah, base, opening, tail);
   let lo = base.size, hi = MAX_SIZE;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (pagesNeeded(measure, aliyah, { size: mid, lh: BASE_LH }, opening) <= pages) lo = mid; else hi = mid - 1;
+    if (pagesNeeded(measure, aliyah, { size: mid, lh: BASE_LH }, opening, tail) <= pages) lo = mid; else hi = mid - 1;
   }
   const size = lo;
   let lhLo = BASE_LH, lhHi = MAX_LH;
   for (let i = 0; i < 7; i++) {
     const mid = (lhLo + lhHi) / 2;
-    if (pagesNeeded(measure, aliyah, { size, lh: mid }, opening) <= pages) lhLo = mid; else lhHi = mid;
+    if (pagesNeeded(measure, aliyah, { size, lh: mid }, opening, tail) <= pages) lhLo = mid; else lhHi = mid;
   }
   return { size, lh: +lhLo.toFixed(3) };
 }
 
-/** What goes above the first part on the first page: the summary, then the opening verses, as chosen. */
+/** What goes above the first part on the first page. */
 function topBlocks() {
-  const blocks = [];
-  if (settings.summary) {
-    const parts = summaryFor(parasha.en);
-    if (parts.length) blocks.push(summaryBlock(parts));
-  }
-  // The opening verses stay right above the reading itself.
-  if (settings.opening) blocks.push(openingBlock());
-  return blocks;
+  return settings.opening ? [openingBlock()] : [];
 }
 
 function summaryBlock(parts) {
@@ -359,7 +363,7 @@ function openingBlock() {
 }
 
 /** Flow aliyot onto pages in `container`, starting a new page when a verse does not fit. */
-function flow(container, aliyot, style, newPagePerAliyah, opening = false) {
+function flow(container, aliyot, style, newPagePerAliyah, opening = false, tail = false) {
   let body = newPage(container, style);
   if (opening) topBlocks().forEach((b) => body.appendChild(b));
   let para = null;
@@ -402,6 +406,17 @@ function flow(container, aliyot, style, newPagePerAliyah, opening = false) {
     });
     para = null;
   });
+
+  // The summary closes the printout, at the bottom of the last page (or on a page of its own).
+  if (tail) {
+    const box = summaryBlock(summaryFor(parasha.en));
+    body.appendChild(box);
+    if (overflows(body) && body.childElementCount > 1) {
+      box.remove();
+      body = newPage(container, style);
+      body.appendChild(box);
+    }
+  }
 }
 
 /** Shrink the preview on narrow screens (printing ignores this). */
@@ -456,7 +471,6 @@ function syncControls() {
   $('new-page').disabled = settings.fitPage;
   $('verse-nums').checked = settings.verseNums;
   $('opening').checked = settings.opening;
-  $('summary').checked = settings.summary;
   $('israel').checked = settings.israel;
   $('font-size-label').firstChild.textContent = settings.fitPage ? 'גודל אות מינימלי ' : 'גודל אות ';
 }
@@ -481,7 +495,7 @@ function initControls() {
 
   $('font-family').addEventListener('change', (e) => { settings.font = e.target.value; saveSettings(); layout(); });
 
-  [['fit-page', 'fitPage'], ['opening', 'opening'], ['summary', 'summary'], ['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
+  [['fit-page', 'fitPage'], ['opening', 'opening'], ['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
     $(id).addEventListener('change', () => { settings[key] = $(id).checked; saveSettings(); syncControls(); layout(); });
   });
 
@@ -501,7 +515,8 @@ function initControls() {
     settings.selected = parasha.aliyot.map((a) => a.key); saveSettings(); renderAliyotPicker(); layout();
   });
   $('select-first').addEventListener('click', () => {
-    settings.selected = [0]; saveSettings(); renderAliyotPicker(); layout();
+    // Keep the summary choice as it is.
+    settings.selected = settings.selected.includes('s') ? [0, 's'] : [0]; saveSettings(); renderAliyotPicker(); layout();
   });
 
   $('print-btn').addEventListener('click', () => window.print());
