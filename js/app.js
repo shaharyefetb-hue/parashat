@@ -4,7 +4,12 @@
 const SEFARIA = 'https://www.sefaria.org/api';
 const VERSION = 'hebrew|Miqra according to the Masorah';
 const ALIYAH_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שביעי', 'מפטיר'];
-const BOOKS = { Genesis: 'בראשית', Exodus: 'שמות', Leviticus: 'ויקרא', Numbers: 'במדבר', Deuteronomy: 'דברים' };
+const BOOKS = {
+  Genesis: 'בראשית', Exodus: 'שמות', Leviticus: 'ויקרא', Numbers: 'במדבר', Deuteronomy: 'דברים',
+  Joshua: 'יהושע', Judges: 'שופטים', 'I Samuel': 'שמואל א', 'II Samuel': 'שמואל ב',
+  'I Kings': 'מלכים א', 'II Kings': 'מלכים ב', Isaiah: 'ישעיהו', Jeremiah: 'ירמיהו', Ezekiel: 'יחזקאל',
+  Hosea: 'הושע', Joel: 'יואל', Amos: 'עמוס', Obadiah: 'עובדיה', Micah: 'מיכה', Zechariah: 'זכריה', Malachi: 'מלאכי',
+};
 const STORE_KEY = 'parasha-settings-v1';
 
 /** Verses read every Shabbat before the parasha, whatever the parasha is. */
@@ -18,7 +23,7 @@ const OPENING_BLESSING = 'בָּרוּךְ ה׳ נוֹתֵן הַתּוֹרָה'
 const $ = (id) => document.getElementById(id);
 
 /* ================= state ================= */
-const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", fitPage: true, opening: true, newPage: false, verseNums: true, israel: true, selected: [0] };
+const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", fitPage: true, opening: true, summary: true, newPage: false, verseNums: true, israel: true, selected: [0] };
 const settings = Object.assign({}, defaults, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
 const saveSettings = () => localStorage.setItem(STORE_KEY, JSON.stringify(settings));
 
@@ -151,16 +156,35 @@ async function loadParasha() {
     if (!item) throw new Error('לא נמצאה פרשה לתאריך הזה');
 
     const refs = item.extraDetails.aliyot;
-    const texts = await Promise.all(refs.map((ref) =>
-      fetchJSON(`${SEFARIA}/v3/texts/${encodeURIComponent(ref)}?version=${encodeURIComponent(VERSION)}`)));
+    const haftarah = chooseHaftarah(item.displayValue.en,
+      cal.calendar_items.filter((i) => i.title.en === 'Haftarah').map((i) => i.ref));
+    const fetchText = (ref) =>
+      fetchJSON(`${SEFARIA}/v3/texts/${encodeURIComponent(ref)}?version=${encodeURIComponent(VERSION)}`);
+    const [texts, haftarahTexts] = await Promise.all([
+      Promise.all(refs.map(fetchText)),
+      Promise.all(haftarah.refs.map(fetchText)),
+    ]);
     if (token !== loadToken) return;
+
+    const aliyot = refs.map((ref, i) => ({
+      key: i, ref, heRef: hebrewRef(ref), name: ALIYAH_NAMES[i] || `${i + 1}`,
+      verses: flatten(texts[i].versions[0].text, ref),
+    }));
+    if (haftarah.refs.length) {
+      aliyot.push({
+        key: 'h', name: 'הפטרה', special: haftarah.special,
+        heRef: haftarah.refs.map(hebrewRef).join('; '),
+        verses: haftarah.refs.flatMap((ref, i) =>
+          flatten(haftarahTexts[i].versions[0].text, ref).map((v, j) => ({ ...v, segStart: j === 0 }))),
+      });
+    }
 
     parasha = {
       en: item.displayValue.en,
       he: item.displayValue.he,
       ref: item.ref,
       shabbat,
-      aliyot: refs.map((ref, i) => ({ ref, name: ALIYAH_NAMES[i] || `${i + 1}`, verses: flatten(texts[i].versions[0].text, ref) })),
+      aliyot,
     };
     renderHeader();
     renderAliyotPicker();
@@ -190,21 +214,22 @@ function renderHeader() {
 function renderAliyotPicker() {
   const box = $('aliyot');
   box.innerHTML = '';
-  parasha.aliyot.forEach((a, i) => {
+  parasha.aliyot.forEach((a) => {
     const label = document.createElement('label');
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.checked = settings.selected.includes(i);
+    cb.checked = settings.selected.includes(a.key);
     label.classList.toggle('on', cb.checked);
+    if (a.key === 'h') label.classList.add('haftarah');
     cb.addEventListener('change', () => {
       settings.selected = cb.checked
-        ? [...new Set([...settings.selected, i])].sort((x, y) => x - y)
-        : settings.selected.filter((x) => x !== i);
+        ? [...new Set([...settings.selected, a.key])]
+        : settings.selected.filter((x) => x !== a.key);
       label.classList.toggle('on', cb.checked);
       saveSettings();
       layout();
     });
-    label.title = hebrewRef(a.ref);
+    label.title = a.heRef;
     label.append(cb, a.name);
     box.appendChild(label);
   });
@@ -248,7 +273,7 @@ async function layout() {
   container.classList.toggle('no-vnums', !settings.verseNums);
   document.documentElement.style.setProperty('--torah-font', settings.font);
 
-  const chosen = parasha.aliyot.filter((_, i) => settings.selected.includes(i));
+  const chosen = parasha.aliyot.filter((a) => settings.selected.includes(a.key));
   if (!chosen.length) {
     container.innerHTML = '<p class="status">בחר לפחות עלייה אחת.</p>';
     return;
@@ -261,12 +286,12 @@ async function layout() {
     measure.className = 'pages measure' + (settings.verseNums ? '' : ' no-vnums');
     document.body.appendChild(measure);
     chosen.forEach((aliyah, i) => {
-      const opening = i === 0 && settings.opening;
-      flow(container, [aliyah], fitStyle(measure, aliyah, base, opening), false, opening);
+      const top = i === 0;
+      flow(container, [aliyah], fitStyle(measure, aliyah, base, top), false, top);
     });
     measure.remove();
   } else {
-    flow(container, chosen, base, settings.newPage, settings.opening);
+    flow(container, chosen, base, settings.newPage, true);
   }
 
   const pages = container.querySelectorAll('.page');
@@ -302,6 +327,28 @@ function fitStyle(measure, aliyah, base, opening) {
   return { size, lh: +lhLo.toFixed(3) };
 }
 
+/** What goes above the first part on the first page: the summary, then the opening verses, as chosen. */
+function topBlocks() {
+  const blocks = [];
+  if (settings.summary) {
+    const parts = summaryFor(parasha.en);
+    if (parts.length) blocks.push(summaryBlock(parts));
+  }
+  // The opening verses stay right above the reading itself.
+  if (settings.opening) blocks.push(openingBlock());
+  return blocks;
+}
+
+function summaryBlock(parts) {
+  const div = document.createElement('div');
+  div.className = 'summary';
+  const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  div.innerHTML = `<div class="summary-title">על מה הפרשה מדברת</div>` + parts.map((p) =>
+    `<p>${esc(p.s)}</p><p><b>המסר:</b> ${esc(p.m)}</p>` +
+    (p.z ? `<p><b>מצוות בפרשה:</b> ${esc(p.z)}</p>` : '')).join('');
+  return div;
+}
+
 /** The fixed opening verses and blessing, shown at the top of the first page. */
 function openingBlock() {
   const div = document.createElement('div');
@@ -314,7 +361,7 @@ function openingBlock() {
 /** Flow aliyot onto pages in `container`, starting a new page when a verse does not fit. */
 function flow(container, aliyot, style, newPagePerAliyah, opening = false) {
   let body = newPage(container, style);
-  if (opening) body.appendChild(openingBlock());
+  if (opening) topBlocks().forEach((b) => body.appendChild(b));
   let para = null;
 
   const openParagraph = () => {
@@ -328,7 +375,7 @@ function flow(container, aliyot, style, newPagePerAliyah, opening = false) {
 
     const head = document.createElement('div');
     head.className = 'aliyah-head';
-    head.innerHTML = `<span>${aliyah.name}</span><span class="ref">${hebrewRef(aliyah.ref)}</span>`;
+    head.innerHTML = `<span>${aliyah.name}</span><span class="ref">${aliyah.heRef}${aliyah.special ? ' · הפטרה מיוחדת לשבת זו' : ''}</span>`;
     body.appendChild(head);
     // An aliyah heading must have at least one verse under it on the same page.
     openParagraph();
@@ -336,7 +383,7 @@ function flow(container, aliyot, style, newPagePerAliyah, opening = false) {
     aliyah.verses.forEach((verse, vi) => {
       const span = document.createElement('span');
       span.className = 'verse';
-      const chapStart = verse.v === 1 || vi === 0;
+      const chapStart = verse.v === 1 || vi === 0 || verse.segStart;
       const num = chapStart ? `${gematria(verse.ch)}:${gematria(verse.v)}` : gematria(verse.v);
       span.innerHTML = `<span class="vnum${verse.v === 1 ? ' chap' : ''}">${num}</span>${verse.html} `;
       para.appendChild(span);
@@ -409,6 +456,7 @@ function syncControls() {
   $('new-page').disabled = settings.fitPage;
   $('verse-nums').checked = settings.verseNums;
   $('opening').checked = settings.opening;
+  $('summary').checked = settings.summary;
   $('israel').checked = settings.israel;
   $('font-size-label').firstChild.textContent = settings.fitPage ? 'גודל אות מינימלי ' : 'גודל אות ';
 }
@@ -433,7 +481,7 @@ function initControls() {
 
   $('font-family').addEventListener('change', (e) => { settings.font = e.target.value; saveSettings(); layout(); });
 
-  [['fit-page', 'fitPage'], ['opening', 'opening'], ['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
+  [['fit-page', 'fitPage'], ['opening', 'opening'], ['summary', 'summary'], ['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
     $(id).addEventListener('change', () => { settings[key] = $(id).checked; saveSettings(); syncControls(); layout(); });
   });
 
@@ -450,7 +498,7 @@ function initControls() {
 
   $('select-all').addEventListener('click', () => {
     if (!parasha) return;
-    settings.selected = parasha.aliyot.map((_, i) => i); saveSettings(); renderAliyotPicker(); layout();
+    settings.selected = parasha.aliyot.map((a) => a.key); saveSettings(); renderAliyotPicker(); layout();
   });
   $('select-first').addEventListener('click', () => {
     settings.selected = [0]; saveSettings(); renderAliyotPicker(); layout();
