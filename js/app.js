@@ -7,10 +7,18 @@ const ALIYAH_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמ�
 const BOOKS = { Genesis: 'בראשית', Exodus: 'שמות', Leviticus: 'ויקרא', Numbers: 'במדבר', Deuteronomy: 'דברים' };
 const STORE_KEY = 'parasha-settings-v1';
 
+/** Verses read every Shabbat before the parasha, whatever the parasha is. */
+const OPENING_LINES = [
+  'תּוֹרָ֥ה צִוָּה־לָ֖נוּ מֹשֶׁ֑ה מוֹרָשָׁ֖ה קְהִלַּ֥ת יַעֲקֹֽב׃',
+  'וְזֹ֖את הַתּוֹרָ֑ה אֲשֶׁר־שָׂ֣ם מֹשֶׁ֔ה לִפְנֵ֖י בְּנֵ֥י יִשְׂרָאֵֽל׃',
+  'כִּ֤י לֶ֣קַח ט֭וֹב נָתַ֣תִּי לָכֶ֑ם תּ֝וֹרָתִ֗י אַֽל־תַּעֲזֹֽבוּ׃',
+];
+const OPENING_BLESSING = 'בָּרוּךְ ה׳ נוֹתֵן הַתּוֹרָה';
+
 const $ = (id) => document.getElementById(id);
 
 /* ================= state ================= */
-const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", fitPage: true, newPage: false, verseNums: true, israel: true, selected: [0] };
+const defaults = { fontSize: 24, font: "'Noto Serif Hebrew'", fitPage: true, opening: true, newPage: false, verseNums: true, israel: true, selected: [0] };
 const settings = Object.assign({}, defaults, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
 const saveSettings = () => localStorage.setItem(STORE_KEY, JSON.stringify(settings));
 
@@ -252,10 +260,13 @@ async function layout() {
     const measure = document.createElement('div');
     measure.className = 'pages measure' + (settings.verseNums ? '' : ' no-vnums');
     document.body.appendChild(measure);
-    chosen.forEach((aliyah) => flow(container, [aliyah], fitStyle(measure, aliyah, base), false));
+    chosen.forEach((aliyah, i) => {
+      const opening = i === 0 && settings.opening;
+      flow(container, [aliyah], fitStyle(measure, aliyah, base, opening), false, opening);
+    });
     measure.remove();
   } else {
-    flow(container, chosen, base, settings.newPage);
+    flow(container, chosen, base, settings.newPage, settings.opening);
   }
 
   const pages = container.querySelectorAll('.page');
@@ -264,10 +275,10 @@ async function layout() {
 }
 
 /** Pages an aliyah takes with a given style (laid out off screen). */
-function pagesNeeded(measure, aliyah, style) {
+function pagesNeeded(measure, aliyah, style, opening) {
   measure.innerHTML = '';
   slack = FIT_SLACK;
-  try { flow(measure, [aliyah], style, false); } finally { slack = 0; }
+  try { flow(measure, [aliyah], style, false, opening); } finally { slack = 0; }
   return measure.childElementCount;
 }
 
@@ -275,25 +286,35 @@ function pagesNeeded(measure, aliyah, style) {
  * Find the largest font size, then the widest line spacing, that keep the aliyah on as many
  * pages as it needs at the chosen size, so the text fills those pages instead of leaving a gap.
  */
-function fitStyle(measure, aliyah, base) {
-  const pages = pagesNeeded(measure, aliyah, base);
+function fitStyle(measure, aliyah, base, opening) {
+  const pages = pagesNeeded(measure, aliyah, base, opening);
   let lo = base.size, hi = MAX_SIZE;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (pagesNeeded(measure, aliyah, { size: mid, lh: BASE_LH }) <= pages) lo = mid; else hi = mid - 1;
+    if (pagesNeeded(measure, aliyah, { size: mid, lh: BASE_LH }, opening) <= pages) lo = mid; else hi = mid - 1;
   }
   const size = lo;
   let lhLo = BASE_LH, lhHi = MAX_LH;
   for (let i = 0; i < 7; i++) {
     const mid = (lhLo + lhHi) / 2;
-    if (pagesNeeded(measure, aliyah, { size, lh: mid }) <= pages) lhLo = mid; else lhHi = mid;
+    if (pagesNeeded(measure, aliyah, { size, lh: mid }, opening) <= pages) lhLo = mid; else lhHi = mid;
   }
   return { size, lh: +lhLo.toFixed(3) };
 }
 
+/** The fixed opening verses and blessing, shown at the top of the first page. */
+function openingBlock() {
+  const div = document.createElement('div');
+  div.className = 'opening';
+  div.innerHTML = OPENING_LINES.map((l) => `<div>${l}</div>`).join('') +
+    `<div class="blessing">${OPENING_BLESSING}</div>`;
+  return div;
+}
+
 /** Flow aliyot onto pages in `container`, starting a new page when a verse does not fit. */
-function flow(container, aliyot, style, newPagePerAliyah) {
+function flow(container, aliyot, style, newPagePerAliyah, opening = false) {
   let body = newPage(container, style);
+  if (opening) body.appendChild(openingBlock());
   let para = null;
 
   const openParagraph = () => {
@@ -387,6 +408,7 @@ function syncControls() {
   $('new-page').checked = settings.newPage || settings.fitPage;
   $('new-page').disabled = settings.fitPage;
   $('verse-nums').checked = settings.verseNums;
+  $('opening').checked = settings.opening;
   $('israel').checked = settings.israel;
   $('font-size-label').firstChild.textContent = settings.fitPage ? 'גודל אות מינימלי ' : 'גודל אות ';
 }
@@ -411,7 +433,7 @@ function initControls() {
 
   $('font-family').addEventListener('change', (e) => { settings.font = e.target.value; saveSettings(); layout(); });
 
-  [['fit-page', 'fitPage'], ['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
+  [['fit-page', 'fitPage'], ['opening', 'opening'], ['new-page', 'newPage'], ['verse-nums', 'verseNums']].forEach(([id, key]) => {
     $(id).addEventListener('change', () => { settings[key] = $(id).checked; saveSettings(); syncControls(); layout(); });
   });
 

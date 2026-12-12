@@ -108,6 +108,17 @@ button.link { border: none; background: none; color: var(--accent); text-decorat
 .aliyah-head:first-child { margin-top: 0; }
 .aliyah-head .ref { font-weight: 400; font-size: .7em; color: var(--muted); }
 
+.opening {
+  font-family: var(--torah-font), 'Times New Roman', serif;
+  font-size: 22px;
+  line-height: 1.95;
+  text-align: center;
+  padding: 1mm 0 3mm;
+  margin-bottom: 4mm;
+  border-bottom: 1px solid #e3d3bf;
+}
+.opening .blessing { font-weight: 700; color: var(--accent); margin-top: 1mm; }
+
 .torah {
   font-family: var(--torah-font), 'Times New Roman', serif;
   font-size: var(--torah-size);
